@@ -4,7 +4,12 @@
 import mqtt from '../vendor/mqtt.js';
 import { parse, format } from './snowman.js';
 
-const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+// All three pass live messages. Only those marked `keeps` really store retained copies (tested; EMQX discards them).
+const RELAYS = [
+  { url: 'wss://broker.hivemq.com:8884/mqtt', keeps: true },
+  { url: 'wss://public.cloud.shiftr.io', keeps: true, username: 'public', password: 'public' }, // shiftr's published guest login
+  { url: 'wss://broker.emqx.io:8084/mqtt' },
+];
 const MAX_ITEMS = 900, MAX_STROKES = 160, MAX_PEERS = 12, MAX_BYTES = 260000, FRESH = 15 * 60e3;
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64url = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
@@ -55,7 +60,7 @@ export class Room extends EventTarget {
     super();
     this.secret = secret; this.me = me; this.id = uid(6);
     this.state = new Map();           // id -> { t, c, d } ; d === null is a tombstone
-    this.peers = new Map(); this.seen = new Set(); this.clients = []; this.clock = 0; this.sent = [];
+    this.peers = new Map(); this.seen = new Set(); this.clients = []; this.clock = 0; this.saved = true;
     this.sendQueue = new Map(); this.online = 0;
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
@@ -71,24 +76,27 @@ export class Room extends EventTarget {
     this.storeKey = 'tinsel:' + this.topic.slice(-26);
     try { this.merge(JSON.parse(localStorage.getItem(this.storeKey) || '[]'), true); } catch { /* fresh start */ }
 
-    for (const url of RELAYS) {
-      const c = mqtt.connect(url, { clientId: 'tn' + uid(9), connectTimeout: 9000, reconnectPeriod: 3000, keepalive: 30, clean: true });
+    for (const { url, keeps, ...login } of RELAYS) {
+      const c = mqtt.connect(url, { clientId: 'tn' + uid(9), connectTimeout: 9000, reconnectPeriod: 3000, keepalive: 30, clean: true, ...login });
+      c.keeps = keeps; c.sent = [];
       c.on('connect', () => c.subscribe([this.topic + '/ev', this.topic + '/snap/+'], err => {
         if (err) return;
         this.count(); this.cast({ a: 'hello', ...this.me });
-        this.readyAt ??= Date.now() + 2000; setTimeout(() => { this.sent = []; this.snapshot(); }, 3500);
+        c.sent = []; c.readyAt = Date.now() + 1500; // let the existing copy arrive first, so a newcomer never overwrites it
+        setTimeout(() => this.snapshot(), 1600);
       }));
-      c.on('close', () => this.count());
+      c.on('close', () => { c.readyAt = Infinity; this.count(); });
       c.on('error', () => {});
       c.on('message', (t, payload) => this.receive(payload));
       this.clients.push(c);
     }
     this.beat = setInterval(() => {
       this.cast({ a: 'here', ...this.me, ...this.pose });
+      if (!this.saved && !this.snapT) this.snapshot();   // retry until a relay confirms
       const now = Date.now();
       for (const [id, p] of this.peers) if (now - p.at > 16000) this.drop(id);
     }, 5000);
-    addEventListener('visibilitychange', () => { if (document.hidden && this.snapT && Date.now() > this.readyAt) this.snapshot(); });
+    addEventListener('visibilitychange', () => { if (document.hidden && !this.saved) this.snapshot(); });
     addEventListener('pagehide', () => { this.save(); this.cast({ a: 'bye' }); });
   }
   /** Token bucket: about `rate` per second on average, with a burst of ten seconds' worth. */
@@ -105,10 +113,10 @@ export class Room extends EventTarget {
     const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, this.key, enc.encode(JSON.stringify(obj))));
     const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return out;
   }
-  async cast(msg, sub = '/ev', retain = false) {
+  async cast(msg) {
     if (!this.key) return;
     const body = await this.seal({ ...msg, id: this.id, n: uid(6), at: Date.now() });
-    for (const c of this.clients) if (c.connected) c.publish(this.topic + sub, body, { qos: retain ? 1 : 0, retain });
+    for (const c of this.clients) if (c.connected) c.publish(this.topic + '/ev', body);
   }
   async receive(payload) {
     if (payload.length > MAX_BYTES || !this.allow('all', 150)) return; // drop floods before spending time decrypting
@@ -183,16 +191,22 @@ export class Room extends EventTarget {
   sendAll() { this.sendEntries(this.state.keys()); }
   /** Retained copy on the relays, so a friend can open the link while you're away. */
   snapshotSoon() {
-    // Wait until the existing copy has had time to arrive, so a newcomer never overwrites it.
-    this.snapT ??= setTimeout(() => this.snapshot(), Math.max(600, (this.readyAt ?? Date.now() + 2500) - Date.now()));
+    this.setSaved(false); this.snapT ??= setTimeout(() => this.snapshot(), 600);
   }
-  snapshot() {
+  setSaved(v) { if (v !== this.saved) { this.saved = v; this.emit('status', this.online); } }
+  async snapshot() {
     clearTimeout(this.snapT); this.snapT = null;
-    if (!this.online) return;                    // reconnecting sends a full copy anyway
-    this.batches(this.state.keys()).forEach((e, i) => {
-      const s = JSON.stringify(e); if (this.sent[i] === s) return;
-      this.sent[i] = s; this.cast({ a: 'state', e }, '/snap/' + i, true);
-    });
+    const parts = this.batches(this.state.keys()), rows = parts.map(e => JSON.stringify(e)), sealed = [];
+    const check = () => { if (!this.snapT) this.setSaved(!rows.length || this.clients.some(c => c.keeps && rows.every((x, i) => c.sent[i] === x))); };
+    for (const c of this.clients) {
+      if (!c.keeps || !c.connected || !(Date.now() > c.readyAt)) continue;
+      for (let i = 0; i < rows.length; i++) {
+        if (c.sent[i] === rows[i]) continue;
+        const body = await (sealed[i] ??= this.seal({ a: 'state', e: parts[i], id: this.id, n: uid(6), at: Date.now() }));
+        c.publish(this.topic + '/snap/' + i, body, { qos: 1, retain: true }, err => { if (!err) { c.sent[i] = rows[i]; check(); } }); // counts only once acknowledged
+      }
+    }
+    check();
   }
   saveSoon() { this.saveT ??= setTimeout(() => { this.saveT = null; this.save(); }, 800); }
   save() {

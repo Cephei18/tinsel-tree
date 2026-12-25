@@ -22,10 +22,10 @@ Decorate a 3D Christmas tree with a friend, live, from anywhere. Make a tree, se
 No build step. Serve the folder with any static server, for example `npx serve .`
 
 ## How sharing works
-The invite link carries a random secret after the `#`, which browsers don't send to the web server. The app derives an AES-GCM key from it and syncs encrypted updates through two free public MQTT relays (EMQX and HiveMQ).
+The invite link carries a random secret after the `#`, which browsers don't send to the web server. The app derives an AES-GCM key from it and syncs encrypted updates through three free public MQTT relays (HiveMQ, Shiftr and EMQX).
 
 - Anyone with the link can see and change that tree, so share it only with people you trust.
-- The tree is saved in each visitor's browser, with an encrypted copy kept on the relays so a friend can open it while you're away. Public relays make no promise to keep that copy forever.
+- The tree is saved in each visitor's browser, with an encrypted copy kept on two of the relays so a friend can open it while you're away. Public relays make no promise to keep that copy forever.
 - Chat isn't saved.
 - The relays can see that a connection was made (including its IP address) and when, but not names, messages, photos or the tree. Visitors never connect to each other directly, so they can't see each other's IP address.
 - Everything received is checked against strict allow-lists and size limits before use, and floods are rate limited. `vercel.json` sets a Content Security Policy that blocks inline and third-party scripts.

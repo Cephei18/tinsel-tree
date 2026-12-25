@@ -254,7 +254,7 @@ function applySetting(k, mine, local) {
 let refT; const refreshSoon = () => { clearTimeout(refT); refT = setTimeout(() => { if (!$('tray').contains(document.activeElement)) shelf(); }, 300); };
 function people() {
   const chip = (n, c, cls = '') => { const i = el('i'); i.style.background = c; return el('div', { className: 'person ' + cls }, i, n); }, list = [chip(me.name + ' (you)', me.color), ...[...room.peers.values()].map(p => chip(p.name, p.color))];
-  if (!room.online) list.push(chip('Reconnecting…', '#f1d08e', 'off')); $('people').replaceChildren(...list);
+  if (!room.online) list.push(chip('Reconnecting…', '#f1d08e', 'off')); else if (!room.saved) list.push(chip('Saving…', '#f1d08e', 'off')); $('people').replaceChildren(...list);
 }
 const okv = v => Array.isArray(v) && v.length === 3 && v.every(n => Number.isFinite(n) && Math.abs(n) < 100);
 function onEvent({ m, from }) {
