@@ -3,6 +3,7 @@ import { World, MOODS, TREE, treeR } from './world.js';
 import { TYPES, thumbnails } from './models.js';
 import { Room, uid } from './room.js';
 import * as audio from './audio.js';
+import * as snowman from './snowman.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -28,21 +29,22 @@ const TABS = {
   'Photos & wishes': ['photo', 'note'], Yard: ['gift', 'giftTall', 'giftFlat', 'snowman', 'teddy', 'deer', 'soldier', 'gnome', 'bigcane', 'tree', 'post', 'sled', 'fire', 'cocoa'], Snow: 0, Scene: 0,
 };
 const TIPS = {
+  build: 'Click the snow to roll the first ball. Click it twice more to add the middle and the head.',
   deco: 'Click anywhere to place it: the tree, the snow or the cottage. Drag to look around.', light: 'Press and drag on the tree. Hold near the edge and it turns, so you can wrap all the way round.',
   pile: 'Drag across the ground to pile up snow.', dig: 'Drag across the ground to dig snow away.', frost: 'Drag over the tree to dust it with snow.', ball: 'Click to throw. Aim for your friend’s gnome!', hand: 'Drag a decoration to move it, or tap it to change it.',
 };
 
 let world, room, thumbs = {}, me = { name: '', color: HATS[Math.random() * HATS.length | 0] }, tab = 'Ornaments', selected = null, started = false;
 let tool = { kind: 'hand' };
-const draft = { c: null, f: 'gloss', z: 1, r: 0, txt: 'Merry Christmas!', img: null, lz: 1, m: 'twinkle', pal: PALS.Warm, gpal: ['#e0a83c'], brush: 1 };
+const draft = { sm: snowman.DEFAULT, sc: HATS[0], c: null, f: 'gloss', z: 1, r: 0, txt: 'Merry Christmas!', img: null, lz: 1, m: 'twinkle', pal: PALS.Warm, gpal: ['#e0a83c'], brush: 1 };
 
 // ---------- edits and undo
 const history = [], future = [];
 function edit(changes, merge) {
   const ops = []; for (const [id, d] of changes) { const before = room.get(id) ?? null; if (room.set(id, d)) ops.push({ id, before, after: d }); }
-  if (!ops.length) return; const last = history.at(-1);
+  if (!ops.length) return false; const last = history.at(-1);
   if (merge && last?.tag === merge && last[0].id === ops[0].id) last[0].after = ops[0].after; else { ops.tag = merge; history.push(ops); if (history.length > 120) history.shift(); }
-  future.length = 0; rail();
+  future.length = 0; rail(); return true;
 }
 function undo() { const o = history.pop(); if (o) { o.tag = null; for (const x of [...o].reverse()) room.set(x.id, x.before); future.push(o); select(null); rail(); } }
 function redo() { const o = future.pop(); if (o) { for (const x of o) room.set(x.id, x.after); history.push(o); rail(); } }
@@ -88,6 +90,23 @@ function palettes(cur, on, all = PALS) {
 const FIN = { gloss: 'Glossy', matte: 'Matte', glitter: 'Glitter', glow: 'Glow' }, MODES = { steady: 'Steady', twinkle: 'Twinkle', chase: 'Chase', fade: 'Fade' };
 const GPALS = { Gold: ['#e0a83c'], Silver: ['#d5dae2'], Red: ['#c8102e'], Green: ['#1c7a4d'], Blue: ['#2b5fb0'], Candy: ['#c8102e', '#f8f4ea'], Classic: ['#c8102e', '#e0a83c', '#1c7a4d'] };
 
+/** Outfit pickers for a hand-built snowman, used in the tray and the edit popover. */
+function dressUp(sm, on) {
+  const o = snowman.parse(sm), g = el('div', { className: 'dress' });
+  for (const [k, list] of Object.entries(snowman.PARTS)) { const s = el('select', { className: 'act' }, ...Object.entries(list).map(([v, n]) => el('option', { value: v, textContent: n }))); s.value = o[k]; s.setAttribute('aria-label', k); s.onchange = () => { o[k] = s.value; on(snowman.format(o)); }; g.append(s); }
+  const r = el('button', { className: 'act', textContent: 'Surprise me' }); r.onclick = () => on(snowman.randomLook(o.n), true); g.append(r); return g;
+}
+/** Each click adds a ball: base, middle, head. Either friend can add the next one. */
+function buildAt(x, y) {
+  const hit = world.pickItem(x, y), h = world.surface(x, y), open = e => e?.t === 'build' && snowman.parse(e.sm).n < 3; let id = hit?.id && open(room.get(hit.id)) ? hit.id : null;
+  if (!id && h) id = room.entries().find(([, e]) => open(e.d) && Math.hypot(e.d.p[0] - h.p[0], e.d.p[2] - h.p[2]) < .8 * e.d.z)?.[0];
+  if (!id && h?.s !== 'ground') return hint('Snowmen need snow. Click the ground.');
+  let n = 1; if (id) { const d = room.get(id), o = snowman.parse(d.sm); n = ++o.n; edit([[id, { ...d, sm: snowman.format(o) }]]); } else { id = newId(); if (!edit([[id, { k: 'deco', t: 'build', sm: snowman.format({ ...snowman.parse(draft.sm), n: 1 }), p: h.p, yaw: h.yaw, s: 'ground', c: draft.sc, f: 'matte', z: 1.15, r: 0, by: me.name }]])) return; }
+  const g = world.objects.get(id), z = room.get(id).z; world.burst(new T.Vector3(g.position.x, g.position.y + [.3, 1, 1.5][n - 1] * z, g.position.z), '#f4f8ff', 26, 1.4); audio.sfx(n === 3 ? 'jingle' : 'splat');
+  world.task(.45, t => { g.scale.setScalar(z * (1 + Math.sin(t * Math.PI * 2) * (1 - t) * .16)); });
+  if (n === 3) { setTool({ kind: 'hand' }); select(id); hint('Dress your snowman however you like!'); } else hint(n === 1 ? 'Now click the ball to add the middle.' : 'One more click for the head!');
+}
+
 // ---------- tray
 function tabs() {
   $('tabs').replaceChildren(...Object.keys(TABS).map(t => { const b = el('button', { textContent: t }); b.role = 'tab'; b.setAttribute('aria-selected', t === tab); b.onclick = () => { tab = t; fold(false); tabs(); if (!['hand', 'ball'].includes(tool.kind)) setTool({ kind: 'hand' }); else shelf(); }; return b; }),
@@ -125,8 +144,9 @@ function shelf() {
     opts = [rowOf('Colour', ...palettes(L ? draft.pal : draft.gpal, (p, re) => { draft[L ? 'pal' : 'gpal'] = p; if (re) shelf(); }, L ? PALS : GPALS))];
     if (L) opts.push(rowOf('Blink', seg(draft.m, MODES, m => { draft.m = m; }))); opts.push(rowOf('Size', slider(draft.lz, .5, 2.5, v => { draft.lz = v; }, 'Size'), wrap));
   } else if (tab === 'Snow') {
-    slots = [['ball', 'Snowballs'], ['pile', 'Pile snow'], ['dig', 'Dig'], ['frost', 'Dust the tree']].map(([k, n]) => slot(n, ico(k), tool.kind === k, () => setTool({ kind: k }))); slots.push(slot('Snowman', pic('snowman'), tool.t === 'snowman', () => choose('snowman')));
+    slots = [['ball', 'Snowballs'], ['pile', 'Pile snow'], ['dig', 'Dig'], ['frost', 'Dust the tree']].map(([k, n]) => slot(n, ico(k), tool.kind === k, () => setTool({ kind: k }))); slots.unshift(slot('Make a snowman', pic('build'), tool.kind === 'build', () => setTool({ kind: tool.kind === 'build' ? 'hand' : 'build' })));
     opts = [rowOf('Falling', slider(room.setting('snow', .4), 0, 1, v => setting('snow', v), 'Falling snow')), rowOf('Wind', slider(room.setting('wind', .1), -1, 1, v => setting('wind', v), 'Wind')), rowOf('On tree', slider(room.setting('frost', .4), 0, 1, v => setting('frost', v), 'Snow on the tree')), rowOf('Brush', slider(draft.brush, .5, 3, v => { draft.brush = v; }, 'Brush size'))];
+    if (tool.kind === 'build') opts = [rowOf('Colour', ...swatches(draft.sc, COLORS, (c, re) => { draft.sc = c; if (re) shelf(); })), dressUp(draft.sm, (sm, re) => { draft.sm = sm; if (re) shelf(); })];
   } else {
     o.hidden = true; const clear = el('button', { className: 'act warn', textContent: 'Clear the tree' }); clear.onclick = () => $('clear').showModal();
     const songs = { off: 'Off', jingle: 'Jingle Bells', silent: 'Silent Night', wish: 'We Wish You', deck: 'Deck the Halls' }, sel = el('select', { className: 'act' }, ...Object.entries(songs).map(([v, n]) => el('option', { value: v, textContent: n }))); sel.value = room.setting('song', 'off'); sel.setAttribute('aria-label', 'Carol'); sel.onchange = () => setting('song', sel.value);
@@ -184,7 +204,7 @@ function bindPointer(cv) {
   const up = e => {
     if (!ptr.ids.delete(e.pointerId)) return; const d = ptr.down; ptr.down = null; const tap = d && e.type === 'pointerup' && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7;
     if (act?.pts) return endStroke(e.type === 'pointercancel'); if (act?.move) { const id = act.move; endMove(); if (tap) { select(id); const g = world.objects.get(id); if (g) world.kick(g, 3, 2); audio.sfx('jingle'); } return; } if (!tap) return;
-    if (tool.kind === 'deco') placeAt(e.clientX, e.clientY); else if (tool.kind === 'ball') { const b = world.throwAt(e.clientX, e.clientY); world.ball(b.o, b.v, me.name, true); room.cast({ a: 'ball', ...b }); audio.sfx('throw'); }
+    if (tool.kind === 'deco') placeAt(e.clientX, e.clientY); else if (tool.kind === 'build') buildAt(e.clientX, e.clientY); else if (tool.kind === 'ball') { const b = world.throwAt(e.clientX, e.clientY); world.ball(b.o, b.v, me.name, true); room.cast({ a: 'ball', ...b }); audio.sfx('throw'); }
     else if (tool.kind === 'hand') { const h = world.pickItem(e.clientX, e.clientY); if (h?.topper) { tab = 'Topper'; fold(false); tabs(); shelf(); } select(h?.id || null); }
   };
   addEventListener('pointerup', up); addEventListener('pointercancel', up); cv.addEventListener('contextmenu', e => e.preventDefault());
@@ -199,10 +219,10 @@ function endMove() { const a = act; act = null; world.controls.enabled = true; i
 function select(id) {
   selected = id && room.get(id) ? id : null; world.outline(selected); const p = $('pop'); if (!selected) { p.hidden = true; return; }
   const d = room.get(id), up = (o, tag) => { edit([[id, { ...room.get(id), ...o }]], tag && tag + id); }, k = []; const deco = d.k === 'deco', nm = deco ? TYPES[d.t]?.name : { light: LIGHTS[d.st], garland: GARLANDS[d.st], frost: 'Dusted snow' }[d.k];
-  k.push(el('div', {}, el('b', { textContent: nm || 'Decoration' }), el('div', { className: 'by', textContent: d.by ? 'Hung by ' + d.by : '' })));
+  k.push(el('div', {}, el('b', { textContent: nm || 'Decoration' }), el('div', { className: 'by', textContent: d.by ? (d.k === 'deco' && TYPES[d.t]?.hang ? 'Hung by ' : 'Added by ') + d.by : '' })));
   if (deco) {
     if (d.t === 'note') { const i = el('input', { type: 'text', maxLength: 90, value: d.txt || '' }); i.setAttribute('aria-label', 'Wish'); i.oninput = () => up({ txt: i.value }, 'txt'); k.push(i); }
-    k.push(el('div', { className: 'row' }, ...swatches(d.c, COLORS, (c, re) => { up({ c }, 'c'); if (re) select(id); })), seg(d.f, FIN, f => up({ f }, 'f')), rowOf('Size', slider(d.z, .4, 4, z => up({ z }, 'z'), 'Size')), rowOf('Turn', slider(d.r, -3.14, 3.14, r => up({ r }, 'r'), 'Turn')));
+    k.push(el('div', { className: 'row' }, ...swatches(d.c, COLORS, (c, re) => { up({ c }, 'c'); if (re) select(id); })), d.t === 'build' ? dressUp(d.sm, (sm, re) => { up({ sm: snowman.format({ ...snowman.parse(sm), n: snowman.parse(room.get(id).sm).n }) }, 'sm'); if (re) select(id); }) : seg(d.f, FIN, f => up({ f }, 'f')), rowOf('Size', slider(d.z, .4, 4, z => up({ z }, 'z'), 'Size')), rowOf('Turn', slider(d.r, -3.14, 3.14, r => up({ r }, 'r'), 'Turn')));
   } else if (d.k !== 'frost') { k.push(el('div', { className: 'row' }, ...palettes(d.pal, (pal, re) => { up({ pal }, 'pal'); if (re) select(id); }, d.k === 'light' ? PALS : GPALS))); if (d.k === 'light') k.push(seg(d.m, MODES, m => up({ m }, 'm'))); k.push(rowOf('Size', slider(d.z, .5, 2.5, z => up({ z }, 'z'), 'Size'))); }
   const del = el('button', { className: 'act warn', textContent: 'Remove' }); del.onclick = remove; const acts = el('div', { className: 'row' }, del); if (deco) { const dup = el('button', { className: 'act', textContent: 'Duplicate' }); dup.onclick = duplicate; acts.prepend(dup); } k.push(acts);
   p.replaceChildren(...k); p.hidden = false; const g = world.objects.get(id); let q = { x: ptr.x, y: ptr.y }; if (deco && g) q = world.screen(g.position); const w = 292, hgt = p.offsetHeight, bottom = $('tray').getBoundingClientRect().top - 10; let x = q.x + 70; if (x + w > innerWidth - 76) x = q.x - w - 70; p.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; p.style.top = Math.max(66, Math.min(bottom - hgt, q.y - hgt / 2)) + 'px';
@@ -303,7 +323,7 @@ async function boot() {
   // Slide the picture so the tree sits clear of the join card, and later of the tray.
   world.frameView = () => { const W = innerWidth, H = innerHeight, wide = W > 820, up = $('tray').classList.contains('folded') ? 20 : wide ? 78 : 130; started ? world.camera.setViewOffset(W, H, 0, up, W, H) : wide ? world.camera.setViewOffset(W, H, -W * .17, 0, W, H) : world.camera.setViewOffset(W, H, 0, H * .2, W, H); }; world.frameView();
   world.onBoom = () => audio.sfx('boom'); world.onSleigh = () => { for (let i = 0; i < 9; i++) setTimeout(() => audio.sfx('jingle'), i * 420); }; world.onHit = (h, b) => { audio.sfx('splat'); if (h.friend && b.mine) { room.cast({ a: 'splat', to: h.friend }); toast('', 'Direct hit!'); } };
-  requestAnimationFrame(loop); const all = [...new Set(Object.values(TABS).filter(Boolean).flat())]; await new Promise(r => setTimeout(r, 60)); thumbs = thumbnails(all);
+  requestAnimationFrame(loop); const all = ['build', ...new Set(Object.values(TABS).filter(Boolean).flat())]; await new Promise(r => setTimeout(r, 60)); thumbs = thumbnails(all);
   $('go').disabled = false; $('go').textContent = invited ? 'Join the tree' : 'Start decorating'; const begin = s => { $('go').disabled = true; start(s); }; $('joinForm').onsubmit = e => { e.preventDefault(); begin(invited || uid(16)); };
   addEventListener('hashchange', () => { if (secretFrom() && secretFrom() !== room?.secret) location.reload(); });
 

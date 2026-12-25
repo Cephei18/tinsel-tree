@@ -60,3 +60,4 @@ dialog{margin:auto;border:0;border-radius:20px;background:var(--paper);color:var
 }
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}#count.pop{animation-duration:1s!important}}
 #opts .sw,#pop .sw{width:22px;height:22px}#opts .row,#pop .row{gap:4px}#opts .seg,#pop .seg{align-self:flex-start}#opts{flex-basis:338px}@media(max-width:820px){#opts{flex-basis:auto}}
+.dress{display:grid;grid-template-columns:1fr 1fr;gap:6px}.dress .act{width:100%;min-width:0;padding:0 8px;font-size:13px}#opts .dress{grid-template-columns:repeat(3,1fr)}#opts .dress .act{height:30px}

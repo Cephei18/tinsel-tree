@@ -1,6 +1,7 @@
 // Every decoration, modelled in code. Each type is baked once into up to three merged
 // geometries: "main" (takes the chosen colour and finish), "stat" (fixed colours), "glow" (emissive).
 import * as T from '../vendor/three.js';
+import { parse, DEFAULT } from './snowman.js';
 
 const GOLD = '#e0a83c', WHITE = '#fbf7ee', RED = '#c8102e', DARK = '#2a1a14', WOOD = '#7a4a2a', GREEN = '#1f6b3a', SKIN = '#eebd98';
 const PI = Math.PI, TAU = PI * 2;
@@ -72,6 +73,35 @@ function deer(k, slot = 'main') {
   k.add('stat', new T.TorusGeometry(.125, .03, 8, 20), RED, [0, 1.14, .37], [PI / 2 + .5, 0, 0]);
 }
 function face(k, y, z, s = 1) { for (const x of [-1, 1]) k.add('stat', ball(.028 * s, 8, 6), DARK, [x * .08 * s, y, z]); }
+
+function snowman(k, sm) {
+  const o = parse(sm), SNOW = '#f6faff';
+  [[.44, .38], [.32, .97], [.23, 1.42]].slice(0, o.n).forEach(([r, y]) => k.add('stat', ball(r, 28, 20), SNOW, [0, y, 0]));
+  if (o.n > 1) {
+    for (const y of [.86, .98, 1.1]) k.add('stat', ball(.028, 8, 6), DARK, [0, y, y > 1.05 ? .29 : .32]);
+    if (o.arms !== 'none') for (const x of [-1, 1]) {
+      const up = o.arms === 'wave' && x > 0 ? .32 : 0, tip = [x * .7, 1.3 + up, .08];
+      k.add('stat', tube([[x * .28, 1.02, 0], [x * .5, 1.14 + up * .4, .05], tip], .018, 8), WOOD);
+      if (o.arms === 'mittens') k.add('main', ball(.085), WHITE, tip, [0, 0, x * -.5], [.9, 1.2, .6]).add('main', ball(.035), WHITE, [tip[0] - x * .07, tip[1] + .03, .1]);
+      else k.add('stat', tube([[x * .56, 1.18 + up * .55, .05], [x * .7, 1.17 + up * .8, .1]], .012, 4), WOOD).add('stat', tube([[x * .58, 1.2 + up * .6, .06], [x * .56, 1.34 + up, .08]], .012, 4), WOOD);
+    }
+  }
+  if (o.n < 3) return;
+  if (o.neck === 'scarf') k.add('main', new T.TorusGeometry(.2, .065, 10, 24), WHITE, [0, 1.23, 0], [PI / 2, 0, 0]).add('main', box(.11, .38, .05), WHITE, [.14, 1.03, .28], [-.12, 0, .1]);
+  if (o.neck === 'bow') bowTo(k, 'main', WHITE, [0, 1.22, .27], 1.1);
+  if (o.nose === 'carrot') k.add('stat', cone(.04, .26, 10), '#ee7d2b', [0, 1.42, .33], [PI / 2, 0, 0]); else k.add('stat', ball(.042), o.nose === 'coal' ? DARK : RED, [0, 1.42, .24]);
+  for (const x of [-1, 1]) {
+    if (o.face === 'sleepy' || (o.face === 'wink' && x > 0)) k.add('stat', ring(.03, .008, PI), DARK, [x * .08, 1.485, .215], [0, 0, o.face === 'sleepy' ? PI : 0]);
+    else k.add('stat', ball(o.face === 'wow' ? .034 : .026, 10, 8), DARK, [x * .08, 1.49, .21]);
+  }
+  if (o.face === 'wow') k.add('stat', ring(.028, .011), DARK, [0, 1.325, .215], [.35, 0, 0]);
+  else { const w = o.face === 'sleepy' ? 3 : 5; for (let i = 0; i < w; i++) { const a = (i - (w - 1) / 2) * .26; k.add('stat', ball(.016, 6, 5), DARK, [Math.sin(a) * .15, 1.35 - Math.cos(a) * .035, .205]); } }
+  if (o.hat === 'top') k.add('stat', cyl(.28, .28, .03), DARK, [0, 1.6, 0]).add('stat', cyl(.18, .18, .26), DARK, [0, 1.74, 0]).add('main', cyl(.185, .185, .06), WHITE, [0, 1.65, 0]);
+  if (o.hat === 'santa') k.add('main', cone(.2, .42, 20), WHITE, [.02, 1.76, 0], [0, 0, -.12]).add('stat', new T.TorusGeometry(.18, .05, 10, 24), WHITE, [0, 1.57, 0], [PI / 2, 0, 0]).add('stat', ball(.055), WHITE, [.05, 1.98, 0]);
+  if (o.hat === 'beanie') k.add('main', new T.SphereGeometry(.215, 22, 12, 0, TAU, 0, PI / 2), WHITE, [0, 1.54, 0]).add('stat', new T.TorusGeometry(.195, .04, 10, 24), WHITE, [0, 1.55, 0], [PI / 2, 0, 0]).add('stat', ball(.07), WHITE, [0, 1.79, 0]);
+  if (o.hat === 'crown') { k.add('stat', cyl(.17, .16, .1, 20), GOLD, [0, 1.65, 0]); for (let i = 0; i < 6; i++) { const a = i * PI / 3; k.add('stat', cone(.05, .13, 8), GOLD, [Math.sin(a) * .15, 1.75, Math.cos(a) * .15]).add('main', ball(.024, 8, 6), WHITE, [Math.sin(a) * .15, 1.82, Math.cos(a) * .15]); } }
+  if (o.hat === 'muffs') { k.add('stat', ring(.235, .018, PI), DARK, [0, 1.43, 0]); for (const x of [-1, 1]) k.add('main', ball(.085), WHITE, [x * .235, 1.42, 0], [0, 0, 0], [.6, 1, 1]); }
+}
 
 // hang: origin at the hook, extends down by h. Otherwise the origin is the base.
 const M = {
@@ -153,6 +183,7 @@ const M = {
     for (const x of [-1, 1]) k.add('stat', tube([[x * .28, 1.02, 0], [x * .5, 1.16, .05], [x * .72, 1.34, .08]], .018, 8), WOOD).add('stat', tube([[x * .56, 1.2, .05], [x * .7, 1.2, .1]], .012, 4), WOOD);
     for (let i = 0; i < 5; i++) { const a = (i - 2) * .26; k.add('stat', ball(.016, 6, 5), DARK, [Math.sin(a) * .15, 1.35 - Math.cos(a) * .035, .2]); }
   }],
+  build: ['Your snowman', RED, 0, snowman],
   teddy: ['Teddy', '#a86f3f', 0, k => {
     k.add('main', ball(.26), WHITE, [0, .28, 0], [0, 0, 0], [1, 1.1, .9]).add('main', ball(.21), WHITE, [0, .67, .02]).add('stat', ball(.09), '#f0d5b0', [0, .61, .18], [0, 0, 0], [1, .8, .8]).add('stat', ball(.17), '#f0d5b0', [0, .29, .1], [0, 0, 0], [1, 1.1, .85]).add('stat', ball(.028, 8, 6), DARK, [0, .64, .255]); face(k, .72, .2, .95);
     for (const x of [-1, 1]) k.add('main', ball(.08), WHITE, [x * .17, .84, 0], [0, 0, 0], [1, 1, .6]).add('main', ball(.1), WHITE, [x * .27, .38, .1], [0, 0, x * .8], [.75, 1.5, .8]).add('main', ball(.11), WHITE, [x * .17, .1, .25], [0, 0, 0], [.9, .9, 1.3]).add('stat', ball(.06), '#f0d5b0', [x * .17, .1, .365], [0, 0, 0], [1, 1, .4]);
@@ -206,13 +237,14 @@ const M = {
 export const TYPES = Object.fromEntries(Object.entries(M).map(([k, [name, color, hang]]) => [k, { name, color, hang: !!hang }]));
 
 const baked = new Map();
-function model(t) {
-  if (!baked.has(t)) {
-    const k = new Kit(); M[t][3](k); const g = k.bake(), b = new T.Box3();
+function model(t, sm = DEFAULT) {
+  const id = t === 'build' ? t + sm : t;
+  if (!baked.has(id)) {
+    const k = new Kit(); M[t][3](k, sm); const g = k.bake(), b = new T.Box3();
     for (const s in g) if (g[s]) { g[s].computeBoundingBox(); b.union(g[s].boundingBox); }
-    baked.set(t, { ...g, box: b });
+    baked.set(id, { ...g, box: b });
   }
-  return baked.get(t);
+  return baked.get(id);
 }
 
 const statMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .5, metalness: .08, side: T.DoubleSide });
@@ -269,7 +301,7 @@ export function setGlow(v) {
 
 /** Build a decoration. The returned group's child `swing` pivots at the hook. */
 export function makeDeco(d) {
-  const t = Object.hasOwn(M, d.t) ? d.t : 'ball', g = new T.Group(), swing = new T.Group(), b = model(t); g.add(swing);
+  const t = Object.hasOwn(M, d.t) ? d.t : 'ball', g = new T.Group(), swing = new T.Group(), b = model(t, d.sm); g.add(swing);
   const add = (geo, mat) => { if (geo) { const m = new T.Mesh(geo, mat); m.castShadow = true; swing.add(m); } };
   add(b.main, mainMat(d.c, d.f)); add(b.stat, statMat); add(b.glow, glowMat(t.startsWith('top') && t !== 'topAngel' ? d.c : '#ffffff'));
   if (t === 'photo' || t === 'note') swing.add(textPlane(d));

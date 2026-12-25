@@ -2,6 +2,7 @@
 // Everything on the wire is AES-GCM encrypted with a key derived from the invite
 // link's #fragment, which browsers never send to any server.
 import mqtt from '../vendor/mqtt.js';
+import { parse, format } from './snowman.js';
 
 const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const MAX_ITEMS = 900;
@@ -33,6 +34,7 @@ export function clean(id, d) {
     const o = { k: 'deco', t: str(d.t, 16), p, yaw: num(d.yaw, -50, 50, 0), s: ['tree', 'ground', 'wall'].includes(d.s) ? d.s : 'tree',
       c: col(d.c, '#c8102e'), f: ['gloss', 'matte', 'glitter', 'glow'].includes(d.f) ? d.f : 'gloss', z: num(d.z, .3, 4, 1), r: num(d.r, -50, 50, 0), by };
     if (d.txt) o.txt = str(d.txt, 90);
+    if (o.t === 'build') o.sm = format(parse(d.sm));
     if (typeof d.img === 'string' && d.img.length < 30000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d.img)) o.img = d.img;
     return o;
   }

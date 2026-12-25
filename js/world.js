@@ -255,7 +255,7 @@ export class World {
     const old = this.objects.get(id), was = this.data.get(id);
     if (d) this.data.set(id, d); else this.data.delete(id);
     if (d?.k === 'mound' || was?.k === 'mound') { this.rebuildSnow(); this.settle(); return; }
-    if (old && d?.k === 'deco' && was.k === 'deco' && ['t', 'c', 'f', 'txt', 'img'].every(k => d[k] === was[k])) return this.place(old, d);
+    if (old && d?.k === 'deco' && was.k === 'deco' && ['t', 'c', 'f', 'txt', 'img', 'sm'].every(k => d[k] === was[k])) return this.place(old, d);
     if (old) { this.scene.remove(old); this.free(old); this.objects.delete(id); }
     if (!d) return; let g;
     if (d.k === 'deco') { g = makeDeco(d); this.place(g, d); } else if (d.k === 'frost') g = this.puffs(d.pts, d.z); else g = this.string(d);
