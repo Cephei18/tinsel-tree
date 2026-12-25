@@ -271,9 +271,10 @@ function float(e) { for (let i = 0; i < 6; i++) { const s = el('span', { textCon
 function say(name, color, text, mine) { $('log').querySelector('.empty')?.remove(); const b = el('b', { textContent: name + ' ' }); b.style.color = `color-mix(in srgb, ${color} 65%, #17352a)`; $('log').append(el('p', {}, b, text)); while ($('log').children.length > 200) $('log').firstChild.remove(); $('log').scrollTop = 1e6; if (!mine) { audio.sfx('chat'); if ($('chat').hidden) { toast(name, text); $('bChat').classList.add('dot'); } } }
 
 // ---------- postcard and photos
+let shot = 'all';
 function snapshot() {
-  const w = world, halo = w.halo?.visible; if (w.halo) w.halo.visible = false; w.setGhost(null); w.composer.render(0); const src = w.canvas, c = $('card'), W = 1500, H = 1000, M = 44, foot = 120; c.width = W; c.height = H; const x = c.getContext('2d'), iw = W - M * 2, ih = H - M - foot, k = Math.max(iw / src.width, ih / src.height), sw = iw / k, sh = ih / k;
-  x.fillStyle = '#f7f0e1'; x.fillRect(0, 0, W, H); x.drawImage(src, (src.width - sw) / 2, Math.max(0, (src.height - sh) * .2), sw, sh, M, M, iw, ih); if (halo) w.halo.visible = true; world.cardImg = x.getImageData(0, 0, W, H); caption();
+  const w = world, halo = w.halo?.visible; if (w.halo) w.halo.visible = false; w.setGhost(null); const src = w.canvas, c = $('card'), W = 1500, H = 1000, M = 44, foot = 120; c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true }), iw = W - M * 2, ih = H - M - foot, restore = w.photo(iw, ih, shot === 'all');
+  x.fillStyle = '#f7f0e1'; x.fillRect(0, 0, W, H); x.drawImage(src, M, M, iw, ih); restore(); if (halo) w.halo.visible = true; world.cardImg = x.getImageData(0, 0, W, H); caption();
 }
 function caption() { const c = $('card'), x = c.getContext('2d'); x.putImageData(world.cardImg, 0, 0); x.fillStyle = '#b01e2c'; x.textAlign = 'center'; x.textBaseline = 'middle'; let s = 58; do x.font = `${s -= 2}px "Berkshire Swash", Georgia, serif`; while (x.measureText($('cardText').value).width > 1380 && s > 20); x.fillText($('cardText').value, 750, 942); }
 async function readPhoto(file) {
@@ -292,7 +293,7 @@ function loop(now) {
       const h = ptr.over && !ptr.down ? world.surface(ptr.x, ptr.y) : null; world.setGhost(h && tool.kind === 'deco' ? decoData(h) : null);
       if (tool.kind === 'hand' && ptr.moved && !ptr.down && !world.low) world.canvas.style.cursor = world.pickItem(ptr.x, ptr.y) ? 'pointer' : 'grab';
     }
-    const az = world.azimuth; room.pose = { az: Math.round(az * 100) / 100 };
+    const az = world.azimuth, mine = world.friends.get('me'); if (mine) mine.to = az; room.pose = { az: Math.round(az * 100) / 100 };
     if (room.peers.size && now - sentAt > 140 && (ptr.moved || Math.abs(az - sentAz) > .04)) { const h = ptr.over && ptr.moved ? world.surface(ptr.x, ptr.y) : null; sentAt = now; sentAz = az; ptr.moved = false; room.cast({ a: 'cur', az: room.pose.az, ...(h && { p: h.p }) }); } else if (!room.peers.size) ptr.moved = false;
   } else if (!matchMedia('(prefers-reduced-motion: reduce)').matches) { world.camera.position.applyAxisAngle(new T.Vector3(0, 1, 0), dt * .035); }
   world.frame(dt);
@@ -324,7 +325,7 @@ async function start(secret) {
   room.addEventListener('change', ({ detail: { id, d, mine, local } }) => { if (id.startsWith('set:')) return applySetting(id.slice(4), mine, local); if (act?.move === id && !mine) return; world.apply(id, d); strings(); if (id === selected && !mine) d ? select(id) : select(null); });
   room.addEventListener('join', ({ detail: p }) => { world.friend(p); toast(p.name, 'is here!'); audio.sfx('jingle'); people(); remember(); }); room.addEventListener('leave', ({ detail: p }) => { world.unfriend(p.id); toast(p.name, 'left the tree.'); people(); });
   room.addEventListener('peers', () => { people(); for (const p of room.peers.values()) world.friend(p); }); room.addEventListener('status', people); room.addEventListener('event', e => onEvent(e.detail)); room.addEventListener('full', () => toast('', 'This tree is full. Remove something to add more.'));
-  started = true; world.frameView(); world.lit = true; applySetting('topper', true); strings(); document.body.classList.remove('intro'); $('intro').hidden = true; tabs(); setTool({ kind: 'hand' }); people(); bindPointer(world.canvas); await room.open(); shelf(); rail(); remember(); addEventListener('pagehide', remember);
+  world.friend({ id: 'me', sid: room.id, name: me.name, color: me.color, az: world.azimuth }); started = true; world.frameView(); world.lit = true; applySetting('topper', true); strings(); document.body.classList.remove('intro'); $('intro').hidden = true; tabs(); setTool({ kind: 'hand' }); people(); bindPointer(world.canvas); await room.open(); shelf(); rail(); remember(); addEventListener('pagehide', remember);
   const link = location.href, msg = 'Come decorate our Christmas tree with me!'; $('link').value = link; $('viaMail').href = `mailto:?subject=${encodeURIComponent('Our Christmas tree is waiting')}&body=${encodeURIComponent(`${msg}\n\n${link}\n\nOpen it on a phone or computer, no account needed.\n\n${me.name}`)}`; $('viaWa').href = 'https://wa.me/?text=' + encodeURIComponent(msg + ' ' + link);
   hint('Pick something from the tray, then click the tree. Drag to look around.'); globalThis.tinsel = { world, room };
 }
@@ -352,7 +353,7 @@ async function boot() {
   $('bInvite').onclick = () => $('invite').showModal(); $('bCopy').onclick = async () => { try { await navigator.clipboard.writeText($('link').value); $('bCopy').textContent = 'Copied'; } catch { $('link').select(); $('bCopy').textContent = 'Press Ctrl+C'; } setTimeout(() => { $('bCopy').textContent = 'Copy link'; }, 2000); };
   if (navigator.share) { $('viaShare').hidden = false; $('viaShare').onclick = () => navigator.share({ title: 'Our Christmas tree', text: 'Come decorate our Christmas tree with me!', url: $('link').value }).catch(() => {}); }
   document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); }); document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } }));
-  $('bPhoto').onclick = () => { const names = [me.name, ...[...room.peers.values()].map(p => p.name)]; $('cardText').value = 'Merry Christmas from ' + names.join(' & '); snapshot(); $('postcard').showModal(); }; $('cardText').oninput = caption;
+  $('bPhoto').onclick = () => { const names = [me.name, ...[...room.peers.values()].map(p => p.name)]; $('cardText').value = 'Merry Christmas from ' + names.join(' & '); shot = 'all'; snapshot(); $('shotPick').replaceChildren(seg(shot, { all: 'All of us', view: 'My view' }, v => { shot = v; snapshot(); })); $('postcard').showModal(); }; $('cardText').oninput = caption;
   const blob = () => new Promise(r => $('card').toBlob(r, 'image/png')); $('saveCard').onclick = async () => { const u = URL.createObjectURL(await blob()); el('a', { href: u, download: 'our-christmas-tree.png' }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
   if (navigator.canShare?.({ files: [new File([''], 'a.png', { type: 'image/png' })] })) { $('shareCard').hidden = false; $('shareCard').onclick = async () => navigator.share({ files: [new File([await blob()], 'our-christmas-tree.png', { type: 'image/png' })] }).catch(() => {}); }
   $('clearYes').onclick = () => { select(null); edit(room.entries().filter(([id]) => !id.startsWith('set:')).map(([id]) => [id, null])); $('clear').close(); }; $('file').onchange = e => { if (e.target.files[0]) readPhoto(e.target.files[0]); e.target.value = ''; };

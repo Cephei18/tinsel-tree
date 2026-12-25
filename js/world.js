@@ -332,13 +332,13 @@ export class World {
   }
 
   // ---------- snowballs
-  throwAt(x, y) { const r = this.ray(x, y).ray, right = V(1, 0, 0).applyQuaternion(this.camera.quaternion), o = this.camera.position.clone().addScaledVector(right, .35).addScaledVector(r.direction, .6).add(V(0, -.3, 0)); const h = this.surface(x, y), target = h ? V(...h.p) : r.at(16, V()), T1 = clamp(o.distanceTo(target) / 17, .15, 1.4), v = target.sub(o).divideScalar(T1); v.y += 4.9 * T1; return { o: o.toArray(), v: v.toArray() }; }
+  throwAt(x, y) { const r = this.ray(x, y).ray, right = V(1, 0, 0).applyQuaternion(this.camera.quaternion), o = this.camera.position.clone().addScaledVector(right, .35).addScaledVector(r.direction, .6).add(V(0, -.3, 0)); const near = this.rc.intersectObjects([...this.friends.values()].filter(f => !f.me && f.g.visible).map(f => f.g), true)[0]?.point, h = this.surface(x, y), target = near && (!h || near.distanceTo(o) < V(...h.p).distanceTo(o) + .3) ? near.clone() : h ? V(...h.p) : r.at(16, V()), T1 = clamp(o.distanceTo(target) / 17, .15, 1.4), v = target.sub(o).divideScalar(T1); v.y += 4.9 * T1; return { o: o.toArray(), v: v.toArray() }; }
   ball(o, v, by, mine) { const m = new T.Mesh(this.bg ??= new T.IcosahedronGeometry(.13, 2), this.bm ??= new T.MeshStandardMaterial({ color: '#f7faff', roughness: .95, emissive: '#8fa8d8', emissiveIntensity: .25 })); m.position.set(...o); m.castShadow = true; this.scene.add(m); this.balls.push({ m, v: V(...v), t: 0, by, mine }); }
   stepBalls(dt) {
     const w = V(); this.balls = this.balls.filter(b => {
       for (let i = 0; i < 4; i++) {
         const p = b.m.position; p.addScaledVector(b.v, dt / 4); b.v.y -= 9.8 * dt / 4; b.t += dt / 4; let hit = null;
-        for (const [id, f] of this.friends) if (f.g.visible && p.distanceTo(w.copy(f.g.position).add(V(0, .8, 0))) < .75) hit = { friend: id };
+        for (const [id, f] of this.friends) if (f.g.visible && !(f.me && b.mine) && p.distanceTo(w.copy(f.g.position).add(V(0, .8, 0))) < .75) hit = { friend: id };
         if (!hit) for (const [id, g] of this.objects) if (g.userData.k === 'deco') { const S = g.userData, R = (S.box.max.y - S.box.min.y) / 2 * g.scale.x; w.copy(g.position); w.y += (S.box.max.y + S.box.min.y) / 2 * g.scale.x; if (p.distanceTo(w) < R + .12) { hit = { item: id }; break; } }
         if (!hit && Math.hypot(p.x, p.z) < treeR(p.y)) hit = { tree: 1 }; if (!hit && p.y < this.height(p.x, p.z) + .05) hit = { ground: 1 };
         if (!hit) { const l = this.house.worldToLocal(w.copy(p)); if (Math.abs(l.x) < 2.3 && Math.abs(l.z) < 1.85 && l.y < 2.4 + 1.8 * (1 - Math.abs(l.z) / 1.9)) hit = { wall: 1 }; }
@@ -355,8 +355,25 @@ export class World {
   // ---------- friends
   friend(p) {
     let f = this.friends.get(p.id);
-    if (!f || f.key !== p.name + p.color) { if (f) this.unfriend(p.id); const g = makeDeco({ t: 'gnome', c: p.color, f: 'matte' }), tag = nameTag(p.name, p.color), cur = new T.Group(), dot = new T.Mesh(new T.SphereGeometry(.07, 14, 10), new T.MeshBasicMaterial({ color: p.color, depthTest: false, transparent: true })), t2 = nameTag(p.name, p.color); tag.position.y = 1.65; dot.renderOrder = 10; t2.position.y = .3; t2.scale.multiplyScalar(.7); cur.add(dot, t2); cur.visible = false; g.add(tag); g.scale.setScalar(1.15); this.scene.add(g, cur); f = { g, cur, key: p.name + p.color, az: p.az ?? .5, to: p.az ?? .5, curT: 0, aim: V() }; this.friends.set(p.id, f); }
+    if (!f || f.key !== p.name + p.color) { if (f) this.unfriend(p.id); const g = makeDeco({ t: 'gnome', c: p.color, f: 'matte' }), tag = nameTag(p.name, p.color), cur = new T.Group(), dot = new T.Mesh(new T.SphereGeometry(.07, 14, 10), new T.MeshBasicMaterial({ color: p.color, depthTest: false, transparent: true })), t2 = nameTag(p.name, p.color); tag.position.y = 1.65; dot.renderOrder = 10; t2.position.y = .3; t2.scale.multiplyScalar(.7); cur.add(dot, t2); cur.visible = false; g.add(tag); g.scale.setScalar(1.15); this.scene.add(g, cur); f = { g, cur, tag, sid: p.sid || p.id, me: p.id === 'me', key: p.name + p.color, az: p.az ?? .5, to: p.az ?? .5, curT: 0, aim: V() }; this.friends.set(p.id, f); }
     if (Number.isFinite(p.az)) f.to = p.az;
+  }
+  /** Everyone's gnome, in the same order on every screen, so friends stand side by side. */
+  crew() { return [...this.friends.values()].sort((a, b) => a.sid < b.sid ? -1 : 1); }
+  stand(f, n, az, hop = 0) {
+    // Wide screens have room beside the tree; tall ones need everyone closer to the middle.
+    const [a, b] = (this.camera.aspect > 1 ? [[3.35, 1.7], [4.35, 1.6], [-3.35, 1.7], [-4.35, 1.6], [5.35, 1.4], [-5.35, 1.4]] : [[1.5, 4.2], [2.4, 3.9], [-1.5, 4.2], [-2.4, 3.9], [.5, 4.5], [-.5, 4.5]])[n % 6], out = b + (n / 6 | 0);
+    const x = Math.cos(az) * a + Math.sin(az) * out, z = Math.cos(az) * out - Math.sin(az) * a; // a: to the viewer's right, out: towards them
+    f.g.position.set(x, this.height(x, z) + hop, z); f.g.rotation.y = az; f.tag.position.y = 1.65 + n % 2 * .3;
+  }
+  /** Draw one still at an exact size. "together" steps back and gathers every gnome beside the tree. */
+  photo(w, h, together) {
+    const c = this.camera, pos = c.position.clone(), quat = c.quaternion.clone(), az = this.azimuth, house = this.house.visible, crew = this.crew(), was = crew.map(f => [f.g.visible, f.cur.visible]);
+    c.clearViewOffset(); c.aspect = w / h; c.fov = 42;
+    if (together) { c.position.set(Math.sin(az) * 13.4, 3.7, Math.cos(az) * 13.4); c.lookAt(0, 3.75, 0); this.house.visible = Math.cos(az - Math.atan2(this.house.position.x, this.house.position.z)) <= .8; crew.forEach((f, n) => { this.stand(f, n, az); f.g.visible = true; }); }
+    crew.forEach(f => { f.cur.visible = false; }); c.updateProjectionMatrix(); c.updateMatrixWorld(); this.dome.position.copy(c.position);
+    this.renderer.setPixelRatio(1); this.renderer.setSize(w, h, false); this.composer.setPixelRatio(1); this.composer.setSize(w, h); this.u.px.value = h; this.renderer.shadowMap.needsUpdate = true; this.composer.render(0);
+    return () => { c.position.copy(pos); c.quaternion.copy(quat); this.house.visible = house; crew.forEach((f, n) => { [f.g.visible, f.cur.visible] = was[n]; }); this.resize(); this.frame(0); };
   }
   unfriend(id) { const f = this.friends.get(id); if (f) { this.scene.remove(f.g, f.cur); this.friends.delete(id); } }
   pointer(id, p) { const f = this.friends.get(id); if (f) { f.aim.set(...p); if (!f.cur.visible) f.cur.position.copy(f.aim); f.curT = 3; } }
@@ -378,9 +395,10 @@ export class World {
     this.splats = this.splats.filter(q => { q.t -= dt; if (q.t < 2) q.s.children[0].material.opacity = Math.max(0, q.t / 2), q.s.children[0].material.transparent = true; if (q.t > 0) return true; this.scene.remove(q.s); this.free(q.s); return false; });
     const due = this.tasks; this.tasks = []; // callbacks may queue new tasks
     const left = due.filter(k => { k.t += dt; k.step(Math.min(1, k.t / k.len)); if (k.t < k.len) return true; k.done?.(); return false; }); this.tasks.push(...left);
-    for (const f of this.friends.values()) {
-      const d = Math.atan2(Math.sin(f.to - f.az), Math.cos(f.to - f.az)); f.az += d * Math.min(1, dt * 3); const side = f.az + .62, x = Math.sin(side) * 4.7, z = Math.cos(side) * 4.7; // beside, not in front of, a friend at the same spot
-      f.g.position.set(x, this.height(x, z) + Math.abs(Math.sin(t * 9)) * Math.min(.22, Math.abs(d) * .9), z); f.g.rotation.y = side + PI + .75 + clamp(d * 3, -1.3, 1.3); f.curT -= dt; f.cur.visible = f.curT > 0; f.cur.position.lerp(f.aim, Math.min(1, dt * 12));
+    for (const [n, f] of this.crew().entries()) {
+      const d = Math.atan2(Math.sin(f.to - f.az), Math.cos(f.to - f.az)); f.az += d * Math.min(1, dt * 3); this.stand(f, n, f.az, Math.abs(Math.sin(t * 9)) * Math.min(.22, Math.abs(d) * .9)); f.g.rotation.y += clamp(d * 3, -1.3, 1.3);
+      if (f.me) f.g.visible = this.camera.position.distanceTo(f.g.position) > 4; // don't block your own close-ups
+      f.curT -= dt; f.cur.visible = f.curT > 0; f.cur.position.lerp(f.aim, Math.min(1, dt * 12));
     }
     if (this.trainG.visible) { this.cars.forEach((c, i) => { const a = t * .33 - i * .17; c.position.set(Math.sin(a) * this.trainR, .1, Math.cos(a) * this.trainR); c.rotation.y = a + PI / 2; }); if (Math.random() < dt * 9) this.spark(this.cars[0].position.clone().add(V(0, .62, 0)), V(0, .5, 0), '#e8eef7', .16, 1.1, -.2); }
     if (Math.random() < dt * 9) this.spark(this.chimney, V(u.wind.value * .9 + .08 + (Math.random() - .5) * .25, .5 + Math.random() * .3, (Math.random() - .5) * .25), '#9dabc6', .2 + Math.random() * .22, 3.8, -.06);
