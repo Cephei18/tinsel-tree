@@ -1,0 +1,11 @@
+#!/bin/sh
+# Commits in this repo belong to Cephei18 only (see CLAUDE.md).
+if grep -qiE '^(co-authored-by:.*(claude|anthropic)|.*generated with .*claude)' "$1"; then
+  echo "Commit blocked: remove the Claude/Anthropic attribution line." >&2
+  exit 1
+fi
+if ! git var GIT_AUTHOR_IDENT | grep -q 'Cephei18@users.noreply.github.com' ||
+   ! git var GIT_COMMITTER_IDENT | grep -q 'Cephei18@users.noreply.github.com'; then
+  echo "Commit blocked: author and committer must be the Cephei18 identity in CLAUDE.md." >&2
+  exit 1
+fi

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tinsel: decorate a Christmas tree together</title>
+<meta name="description" content="Share a link and decorate the same 3D Christmas tree with a friend, wherever they are.">
+<meta name="theme-color" content="#12284e">
+<meta property="og:title" content="Come decorate our Christmas tree">
+<meta property="og:description" content="Hang ornaments, string lights and throw snowballs together, live.">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 2l8 10h-4l7 9H5l7-9H8z' fill='%231f6b3a'/><path d='M14 21h4v7h-4z' fill='%237a4a2a'/><circle cx='13' cy='17' r='2' fill='%23c8102e'/><circle cx='18' cy='11' r='2' fill='%23ffcf5a'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Berkshire+Swash&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="vendor/three.js"><link rel="modulepreload" href="vendor/mqtt.js">
+</head>
+<body class="intro">
+<canvas id="scene" aria-label="Christmas tree scene"></canvas>
+<div id="frosted" aria-hidden="true"></div><div id="floaters" aria-hidden="true"></div><div id="count" aria-live="assertive"></div>
+
+<header id="top">
+  <div class="mark">Tinsel</div>
+  <div class="people" id="people"></div>
+  <div class="topbtns">
+    <button class="round" id="bMusic" aria-label="Mute sound" title="Sound"></button>
+    <button class="round" id="bPhoto" aria-label="Take a postcard photo" title="Postcard photo"></button>
+    <button class="round" id="bChat" aria-label="Chat" title="Chat"></button>
+    <button class="primary" id="bInvite">Invite a friend</button>
+  </div>
+</header>
+
+<nav id="rail" aria-label="Actions"></nav>
+
+<section id="tray" aria-label="Decorations">
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="body"><div id="shelf"></div><div id="opts"></div></div>
+</section>
+
+<div id="pop" role="dialog" aria-label="Edit decoration" hidden></div>
+<div id="hint" role="status"></div>
+<div id="toasts" aria-live="polite"></div>
+
+<aside id="chat" hidden aria-label="Chat">
+  <div class="log" id="log"><p class="empty">Say hi. Messages disappear when you close the page.</p></div>
+  <div class="reacts" id="reacts"></div>
+  <form id="chatForm"><input id="chatIn" maxlength="300" placeholder="Write a message" aria-label="Message" autocomplete="off"><button class="primary">Send</button></form>
+</aside>
+
+<main id="intro">
+  <form id="joinForm">
+    <p class="when" id="when"></p>
+    <h1 id="introTitle">One tree, two homes</h1>
+    <p id="introText">Make a tree, send the link, and decorate it together from wherever you both are.</p>
+    <label>Your name<input id="name" maxlength="20" required autocomplete="given-name" placeholder="What should your friend see?"></label>
+    <fieldset><legend>Your hat colour</legend><div id="hats"></div></fieldset>
+    <button class="primary big" id="go" disabled>Setting up the snow…</button>
+    <a id="lastTree" hidden>Back to your last tree</a>
+  </form>
+</main>
+
+<dialog id="invite">
+  <h2>Invite a friend</h2>
+  <p>Anyone with this link can join and decorate this tree. It stays here, so you can both come back to it.</p>
+  <div class="copy"><input id="link" readonly aria-label="Invite link"><button class="primary" id="bCopy">Copy link</button></div>
+  <div class="ways"><a id="viaMail">Email</a><a id="viaWa" target="_blank" rel="noopener">WhatsApp</a><button id="viaShare" hidden>More…</button></div>
+  <button class="x" data-close aria-label="Close">×</button>
+</dialog>
+<dialog id="postcard">
+  <h2>Your postcard</h2><canvas id="card"></canvas>
+  <label>Message<input id="cardText" maxlength="60"></label>
+  <div class="ways"><button class="primary" id="saveCard">Download</button><button id="shareCard" hidden>Share</button></div>
+  <button class="x" data-close aria-label="Close">×</button>
+</dialog>
+<dialog id="clear">
+  <h2>Clear the tree?</h2><p>This removes every decoration for both of you. You can undo it.</p>
+  <div class="ways"><button class="primary" id="clearYes">Clear everything</button><button data-close>Keep it</button></div>
+</dialog>
+<input type="file" id="file" accept="image/*" hidden>
+<noscript>Tinsel needs JavaScript to draw the tree.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
