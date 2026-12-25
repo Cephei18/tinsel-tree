@@ -5,7 +5,7 @@ import mqtt from '../vendor/mqtt.js';
 import { parse, format } from './snowman.js';
 
 const RELAYS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
-const MAX_ITEMS = 900;
+const MAX_ITEMS = 900, MAX_STROKES = 160, MAX_PEERS = 12, MAX_BYTES = 260000, FRESH = 15 * 60e3;
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64url = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 export const uid = (n = 9) => b64url(crypto.getRandomValues(new Uint8Array(n)));
@@ -15,10 +15,13 @@ const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
 const col = (v, d) => /^#[0-9a-f]{6}$/i.test(v) ? v : d;
 const vec = (v, n, m = 60) => Array.isArray(v) && v.length === n && v.every(Number.isFinite) ? v.map(x => num(x, -m, m, 0)) : null;
 
+// Names are used as lookup keys elsewhere, so only known ones may pass. The first is the fallback.
+const one = (v, list) => list.includes(v) ? v : list[0];
+const STYLES = { light: ['bulb', 'fairy', 'round', 'star', 'icicle'], garland: ['tinsel', 'beads', 'ribbon', 'popcorn'], mound: ['pile', 'dig'], frost: ['frost'] };
 const SETTINGS = {
-  topper: v => str(v, 16), topperColor: v => col(v, '#ffcf5a'), topperSize: v => num(v, .5, 2.5, 1),
-  mood: v => str(v, 16), snow: v => num(v, 0, 1, .4), wind: v => num(v, -1, 1, .1), frost: v => num(v, 0, 1, .4),
-  bright: v => num(v, 0, 2, 1), lit: v => !!v, train: v => !!v, treeColor: v => col(v, '#1f5b35'), song: v => str(v, 16),
+  topper: v => one(v, ['topStar', 'topNorth', 'topAngel', 'topFlake', 'topBow', 'none']), topperColor: v => col(v, '#ffcf5a'), topperSize: v => num(v, .5, 2.5, 1),
+  mood: v => one(v, ['midnight', 'aurora', 'dusk', 'morning']), snow: v => num(v, 0, 1, .4), wind: v => num(v, -1, 1, .1), frost: v => num(v, 0, 1, .4),
+  bright: v => num(v, 0, 2, 1), lit: v => !!v, train: v => !!v, treeColor: v => col(v, '#1f5b35'), song: v => one(v, ['off', 'jingle', 'silent', 'wish', 'deck']),
 };
 
 /** Turn untrusted peer data into a well-formed value, or null to reject it. */
@@ -41,8 +44,8 @@ export function clean(id, d) {
   if (['light', 'garland', 'mound', 'frost'].includes(d.k)) {
     if (!Array.isArray(d.pts) || !d.pts.length || d.pts.length > 420) return null;
     const pts = d.pts.map(p => vec(p, 3)); if (pts.includes(null)) return null;
-    return { k: d.k, pts, st: str(d.st, 16), pal: Array.isArray(d.pal) ? d.pal.slice(0, 8).map(c => col(c, '#ffffff')) : ['#ffd9a0'],
-      m: str(d.m, 12), z: num(d.z, .3, 4, 1), by };
+    return { k: d.k, pts, st: one(d.st, STYLES[d.k]), pal: Array.isArray(d.pal) && d.pal.length ? d.pal.slice(0, 8).map(c => col(c, '#ffffff')) : ['#ffd9a0'],
+      m: one(d.m, ['steady', 'twinkle', 'chase', 'fade']), z: num(d.z, .3, 4, 1), by };
   }
   return null;
 }
@@ -52,7 +55,7 @@ export class Room extends EventTarget {
     super();
     this.secret = secret; this.me = me; this.id = uid(6);
     this.state = new Map();           // id -> { t, c, d } ; d === null is a tombstone
-    this.peers = new Map(); this.seen = new Set(); this.clients = []; this.clock = 0;
+    this.peers = new Map(); this.seen = new Set(); this.clients = []; this.clock = 0; this.sent = [];
     this.sendQueue = new Map(); this.online = 0;
   }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
@@ -73,7 +76,7 @@ export class Room extends EventTarget {
       c.on('connect', () => c.subscribe([this.topic + '/ev', this.topic + '/snap/+'], err => {
         if (err) return;
         this.count(); this.cast({ a: 'hello', ...this.me });
-        setTimeout(() => this.snapshotSoon(), 3500);
+        this.readyAt ??= Date.now() + 2000; setTimeout(() => { this.sent = []; this.snapshot(); }, 3500);
       }));
       c.on('close', () => this.count());
       c.on('error', () => {});
@@ -85,8 +88,15 @@ export class Room extends EventTarget {
       const now = Date.now();
       for (const [id, p] of this.peers) if (now - p.at > 16000) this.drop(id);
     }, 5000);
+    addEventListener('visibilitychange', () => { if (document.hidden && this.snapT && Date.now() > this.readyAt) this.snapshot(); });
     addEventListener('pagehide', () => { this.save(); this.cast({ a: 'bye' }); });
   }
+  /** Token bucket: about `rate` per second on average, with a burst of ten seconds' worth. */
+  allow(name, rate) {
+    const b = (this.buckets ??= {})[name] ??= { n: rate * 10, t: Date.now() }, now = Date.now();
+    b.n = Math.min(rate * 10, b.n + (now - b.t) / 1000 * rate); b.t = now; if (b.n < 1) return false; b.n--; return true;
+  }
+  strokes() { let n = 0; for (const e of this.state.values()) if (e.d?.pts) n++; return n; }
   count() { this.online = this.clients.filter(c => c.connected).length; this.emit('status', this.online); }
   drop(id) { const p = this.peers.get(id); if (p) { this.peers.delete(id); this.emit('leave', p); } }
 
@@ -97,10 +107,11 @@ export class Room extends EventTarget {
   }
   async cast(msg, sub = '/ev', retain = false) {
     if (!this.key) return;
-    const body = await this.seal({ ...msg, id: this.id, n: uid(6) });
+    const body = await this.seal({ ...msg, id: this.id, n: uid(6), at: Date.now() });
     for (const c of this.clients) if (c.connected) c.publish(this.topic + sub, body, { qos: retain ? 1 : 0, retain });
   }
   async receive(payload) {
+    if (payload.length > MAX_BYTES || !this.allow('all', 150)) return; // drop floods before spending time decrypting
     let m;
     try {
       const u = new Uint8Array(payload);
@@ -109,14 +120,16 @@ export class Room extends EventTarget {
     if (!m || m.id === this.id || typeof m.id !== 'string' || typeof m.n !== 'string' || this.seen.has(m.n)) return;
     this.seen.add(m.n); if (this.seen.size > 3000) this.seen = new Set([...this.seen].slice(-1000));
     if (m.a === 'state') return this.merge(m.e);
+    if (!(Math.abs(Date.now() - m.at) < FRESH)) return;              // a relay can't replay old chats or snowballs
     if (m.a === 'bye') return this.drop(m.id);
     if (m.a === 'hello' || m.a === 'here') {
+      if (!this.peers.has(m.id) && (this.peers.size >= MAX_PEERS || m.id.length > 16 || !this.allow('join', 1))) return;
       const isNew = !this.peers.has(m.id), p = this.peers.get(m.id) || { id: m.id };
       Object.assign(p, { name: str(m.name, 24) || 'Friend', color: col(m.color, '#c8102e'), at: Date.now() });
       if (Number.isFinite(m.az)) p.az = m.az;
       this.peers.set(m.id, p);
       if (isNew) { this.emit('join', p); this.cast({ a: 'here', ...this.me, ...this.pose }); }
-      if (m.a === 'hello') setTimeout(() => this.sendAll(), Math.random() * 500);
+      if (m.a === 'hello' && this.allow('sync', .5)) setTimeout(() => this.sendAll(), Math.random() * 500);
       return this.emit('peers');
     }
     const from = this.peers.get(m.id);
@@ -135,7 +148,8 @@ export class Room extends EventTarget {
       if (cur && (cur.t > t || (cur.t === t && cur.c >= c))) continue;
       const d = raw === null ? null : clean(id, raw);
       if (raw !== null && !d) continue;
-      if (!cur && this.state.size >= MAX_ITEMS * 3) continue;
+      if (!cur && this.state.size >= MAX_ITEMS * 6) continue;
+      if (d?.pts && !cur?.d?.pts && this.strokes() >= MAX_STROKES + 20) continue;
       this.clock = Math.max(this.clock, t); this.state.set(id, { t, c, d }); changed = true;
       this.emit('change', { id, d, local });
     }
@@ -143,7 +157,7 @@ export class Room extends EventTarget {
   }
   set(id, d) {
     if (d) { d = clean(id, d); if (!d) return false; }
-    if (d && !this.get(id) && !id.startsWith('set:') && this.entries().length >= MAX_ITEMS) { this.emit('full'); return false; }
+    if (d && !this.get(id) && !id.startsWith('set:') && (this.entries().length >= MAX_ITEMS || (d.pts && this.strokes() >= MAX_STROKES))) { this.emit('full'); return false; }
     this.clock = Math.max(Date.now(), this.clock + 1);
     this.state.set(id, { t: this.clock, c: this.id, d: d || null });
     this.emit('change', { id, d: d || null, mine: true });
@@ -169,10 +183,16 @@ export class Room extends EventTarget {
   sendAll() { this.sendEntries(this.state.keys()); }
   /** Retained copy on the relays, so a friend can open the link while you're away. */
   snapshotSoon() {
-    clearTimeout(this.snapT);
-    this.snapT = setTimeout(() => {
-      if (this.state.size) this.batches(this.state.keys()).forEach((e, i) => this.cast({ a: 'state', e }, '/snap/' + i, true));
-    }, 2500);
+    // Wait until the existing copy has had time to arrive, so a newcomer never overwrites it.
+    this.snapT ??= setTimeout(() => this.snapshot(), Math.max(600, (this.readyAt ?? Date.now() + 2500) - Date.now()));
+  }
+  snapshot() {
+    clearTimeout(this.snapT); this.snapT = null;
+    if (!this.online) return;                    // reconnecting sends a full copy anyway
+    this.batches(this.state.keys()).forEach((e, i) => {
+      const s = JSON.stringify(e); if (this.sent[i] === s) return;
+      this.sent[i] = s; this.cast({ a: 'state', e }, '/snap/' + i, true);
+    });
   }
   saveSoon() { this.saveT ??= setTimeout(() => { this.saveT = null; this.save(); }, 800); }
   save() {

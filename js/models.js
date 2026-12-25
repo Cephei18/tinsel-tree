@@ -278,7 +278,7 @@ function textPlane(d) {
   if (photo) {
     x.fillStyle = '#46584f'; x.fillRect(0, 0, 256, 256);
     x.fillStyle = '#f8f3e6'; x.beginPath(); x.arc(128, 100, 38, 0, 7); x.arc(128, 220, 72, 0, 7); x.fill();
-    if (d.img) { const i = new Image(); i.onload = () => { x.drawImage(i, 0, 0, 256, 256); tex.needsUpdate = true; }; i.src = d.img; }
+    if (d.img) { const i = new Image(); i.onload = () => { if (i.naturalWidth > 512 || i.naturalHeight > 512) return; x.drawImage(i, 0, 0, 256, 256); tex.needsUpdate = true; }; i.src = d.img; }
   } else {
     const draw = () => {
       x.clearRect(0, 0, 384, 256); x.fillStyle = '#4a2413'; x.textAlign = 'center'; x.textBaseline = 'middle';

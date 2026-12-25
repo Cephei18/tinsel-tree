@@ -27,6 +27,8 @@ The invite link carries a random secret after the `#`, which browsers don't send
 - Anyone with the link can see and change that tree, so share it only with people you trust.
 - The tree is saved in each visitor's browser, with an encrypted copy kept on the relays so a friend can open it while you're away. Public relays make no promise to keep that copy forever.
 - Chat isn't saved.
+- The relays can see that a connection was made (including its IP address) and when, but not names, messages, photos or the tree. Visitors never connect to each other directly, so they can't see each other's IP address.
+- Everything received is checked against strict allow-lists and size limits before use, and floods are rate limited. `vercel.json` sets a Content Security Policy that blocks inline and third-party scripts.
 
 ## Contributing
 Commit rules are in [CLAUDE.md](CLAUDE.md): all commits belong to Cephei18, with no AI attribution. Run `git config core.hooksPath .githooks` once per clone.
