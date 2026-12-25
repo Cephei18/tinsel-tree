@@ -11,7 +11,7 @@ const ICONS = {
   hand: 'M8 12V5.5a1.5 1.5 0 0 1 3 0V11V4a1.5 1.5 0 0 1 3 0v7V5.5a1.5 1.5 0 0 1 3 0V14c0 4-2 7-6 7-3 0-4.500-1.500-6-4l-2-3.500a1.500 1.500 0 0 1 2.500-1.500L8 14',
   undo: 'M9 7L4 12l5 5M4 12h10a5 5 0 0 1 0 8h-2', redo: 'M15 7l5 5-5 5M20 12H10a5 5 0 0 0 0 8h2', ball: 'M12 4a8 8 0 1 0 .01 0M9 9h.01M14 11h.01M10 15h.01',
   bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 10.900c.5.400.5 1 .5 1.600h6c0-.6 0-1.200.5-1.600A6 6 0 0 0 12 3', boom: 'M12 12V4M12 12l6-5M12 12l8 1M12 12l5 6M12 12v8M12 12l-5 6M12 12l-8 1M12 12L6 7',
-  sleigh: 'M4 9c0 5 2 7 6 7h7c2 0 3-2 3-5M4 9h4l2 3h10M3 20h15c2 0 3-1 3-2M8 16v4M15 16v4', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  sleigh: 'M4 9c0 5 2 7 6 7h7c2 0 3-2 3-5M4 9h4l2 3h10M3 20h15c2 0 3-1 3-2M8 16v4M15 16v4', centre: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 9.500a2.500 2.500 0 1 0 .01 0',
   sound: 'M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6', mute: 'M4 10v4h4l5 4V6L8 10zM17 10l4 4M21 10l-4 4', camera: 'M4 8h4l1.500-2h5L16 8h4v11H4zM12 10.500a3 3 0 1 0 .01 0', chat: 'M4 5h16v11H10l-4 4v-4H4z',
   fold: 'M6 9l6 6 6-6', pile: 'M3 19c3 0 4-9 9-9s6 9 9 9zM12 3v3M8 5l1 2M16 5l-1 2', dig: 'M14 4l6 6M17 7l-7 7M6 12l6 6c-2 2-6 3-8 2-1-2 0-6 2-8z', frost: 'M12 3v18M4 7.500l16 9M20 7.500l-16 9M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500', off: 'M5 5l14 14M19 5L5 19', wand: 'M4 20L15 9M17 3v4M15 5h4M20 10v3M18.500 11.500h3M9 4v2M8 5h2', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
 };
@@ -234,7 +234,7 @@ function duplicate() { const d = selected && room.get(selected); if (d?.k !== 'd
 function rail() {
   if (!started) return; const lit = room.setting('lit', true), B = (n, t, f, on, dis) => { const b = el('button', { className: 'round' + (on ? ' on' : ''), title: t, disabled: !!dis }, icon(n)); b.setAttribute('aria-label', t); b.onclick = f; return b; };
   $('rail').replaceChildren(B('hand', 'Move and edit', () => setTool({ kind: 'hand' }), tool.kind === 'hand'), B('undo', 'Undo', undo, 0, !history.length), B('redo', 'Redo', redo, 0, !future.length), B('ball', 'Throw snowballs', () => setTool({ kind: tool.kind === 'ball' ? 'hand' : 'ball' }), tool.kind === 'ball'),
-    B('bulb', lit ? 'Turn the lights off' : 'Light the tree together', () => { if (lit) setting('lit', false); else { room.cast({ a: 'count' }); countdown(true); } }, lit), B('boom', 'Fireworks', () => { room.cast({ a: 'boom' }); world.fireworks(); }), B('sleigh', 'Call Santa', () => { room.cast({ a: 'santa' }); world.sleigh(); }), B('home', 'Reset the view', () => { world.camera.position.set(3.9, 4.1, 16.4); world.controls.target.set(0, 3.8, 0); }));
+    B('bulb', lit ? 'Turn the lights off' : 'Light the tree together', () => { if (lit) setting('lit', false); else { room.cast({ a: 'count' }); countdown(true); } }, lit), B('boom', 'Fireworks', () => { room.cast({ a: 'boom' }); world.fireworks(); }), B('sleigh', 'Call Santa', () => { room.cast({ a: 'santa' }); world.sleigh(); }), B('centre', 'Reset the view', () => { world.camera.position.set(3.9, 4.1, 16.4); world.controls.target.set(0, 3.8, 0); }));
 }
 let counting = false;
 function countdown(lead) {
@@ -298,24 +298,45 @@ function loop(now) {
   world.frame(dt);
 }
 
+// ---------- your trees: remembered only in this browser
+function myTrees() {
+  let l; try { l = JSON.parse(store.get('tinsel-trees') || '[]'); } catch { /* start over */ }
+  l = (Array.isArray(l) ? l : []).filter(t => t && /^[\w-]{16,40}$/.test(t.s)); const old = store.get('tinsel-last');
+  if (old && /^[\w-]{16,40}$/.test(old) && !l.some(t => t.s === old)) l.push({ s: old, friends: [], n: 0, at: 0 }); return l;
+}
+function remember() {
+  const l = myTrees(), was = l.find(t => t.s === room.secret), friends = [...new Set([...(was?.friends || []), ...[...room.peers.values()].map(p => p.name)])].slice(-4);
+  store.set('tinsel-trees', JSON.stringify([{ s: room.secret, friends, n: room.entries().filter(([id]) => !id.startsWith('set:')).length, at: Date.now() }, ...l.filter(t => t !== was && t.s !== room.secret)].slice(0, 30)));
+}
+/** Leave for the home screen, giving the online copy a moment to finish saving. */
+async function goHome() {
+  remember(); room.save(); if (!room.saved) { toast('', 'Saving your tree…'); room.snapshot(); for (let i = 0; i < 30 && !room.saved; i++) await new Promise(r => setTimeout(r, 100)); }
+  location.assign(location.pathname);
+}
+function when(at) { if (!at) return 'your last tree'; const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago'; }
+
 // ---------- start-up
 const secretFrom = () => (location.hash.match(/r=([\w-]{16,40})/) || [])[1];
 async function start(secret) {
   me.name = $('name').value.trim().slice(0, 20) || 'Friend'; store.set('tinsel-me', JSON.stringify(me)); audio.unlock();
   for (const id of [...world.objects.keys()]) world.apply(id, null); world.camera.position.set(3.9, 4.1, 16.4); world.controls.enabled = true;
-  history.length = 0; globalThis.history.replaceState(null, '', '#r=' + secret); store.set('tinsel-last', secret); room = new Room(secret, me); const strings = () => { world.hasStrings = room.entries().some(([, e]) => e.d.k === 'light'); };
+  history.length = 0; globalThis.history.replaceState(null, '', '#r=' + secret); room = new Room(secret, me); const strings = () => { world.hasStrings = room.entries().some(([, e]) => e.d.k === 'light'); };
   room.addEventListener('change', ({ detail: { id, d, mine, local } }) => { if (id.startsWith('set:')) return applySetting(id.slice(4), mine, local); if (act?.move === id && !mine) return; world.apply(id, d); strings(); if (id === selected && !mine) d ? select(id) : select(null); });
-  room.addEventListener('join', ({ detail: p }) => { world.friend(p); toast(p.name, 'is here!'); audio.sfx('jingle'); people(); }); room.addEventListener('leave', ({ detail: p }) => { world.unfriend(p.id); toast(p.name, 'left the tree.'); people(); });
+  room.addEventListener('join', ({ detail: p }) => { world.friend(p); toast(p.name, 'is here!'); audio.sfx('jingle'); people(); remember(); }); room.addEventListener('leave', ({ detail: p }) => { world.unfriend(p.id); toast(p.name, 'left the tree.'); people(); });
   room.addEventListener('peers', () => { people(); for (const p of room.peers.values()) world.friend(p); }); room.addEventListener('status', people); room.addEventListener('event', e => onEvent(e.detail)); room.addEventListener('full', () => toast('', 'This tree is full. Remove something to add more.'));
-  started = true; world.frameView(); world.lit = true; applySetting('topper', true); strings(); document.body.classList.remove('intro'); $('intro').hidden = true; tabs(); setTool({ kind: 'hand' }); people(); bindPointer(world.canvas); await room.open(); shelf(); rail();
+  started = true; world.frameView(); world.lit = true; applySetting('topper', true); strings(); document.body.classList.remove('intro'); $('intro').hidden = true; tabs(); setTool({ kind: 'hand' }); people(); bindPointer(world.canvas); await room.open(); shelf(); rail(); remember(); addEventListener('pagehide', remember);
   const link = location.href, msg = 'Come decorate our Christmas tree with me!'; $('link').value = link; $('viaMail').href = `mailto:?subject=${encodeURIComponent('Our Christmas tree is waiting')}&body=${encodeURIComponent(`${msg}\n\n${link}\n\nOpen it on a phone or computer, no account needed.\n\n${me.name}`)}`; $('viaWa').href = 'https://wa.me/?text=' + encodeURIComponent(msg + ' ' + link);
   hint('Pick something from the tray, then click the tree. Drag to look around.'); globalThis.tinsel = { world, room };
 }
 async function boot() {
-  const invited = secretFrom(), lastRoom = store.get('tinsel-last'); try { Object.assign(me, JSON.parse(store.get('tinsel-me') || '{}')); } catch { /* ignore */ } $('name').value = me.name;
+  const invited = secretFrom(), trees = myTrees(); try { Object.assign(me, JSON.parse(store.get('tinsel-me') || '{}')); } catch { /* ignore */ } $('name').value = me.name;
   const hats = () => $('hats').replaceChildren(...HATS.map(c => { const b = el('button', { type: 'button', className: 'sw' + (c === me.color ? ' on' : '') }); b.style.background = c; b.setAttribute('aria-label', 'Hat colour ' + c); b.setAttribute('aria-pressed', c === me.color); b.onclick = () => { me.color = c; hats(); }; return b; })); hats();
   const n = new Date(), xmas = new Date(n.getFullYear() + (n.getMonth() === 11 && n.getDate() > 25 ? 1 : 0), 11, 25), days = Math.ceil((xmas - n) / 864e5); $('when').textContent = n.getMonth() === 11 && n.getDate() === 25 ? 'Merry Christmas! It’s today.' : days === 1 ? 'One sleep until Christmas' : `${days} sleeps until Christmas`;
-  if (invited) { $('introTitle').textContent = 'Your tree is waiting'; $('introText').textContent = 'Tell us your name and step into the snow. You’ll be decorating the same tree, live.'; } else if (lastRoom) { $('lastTree').hidden = false; $('lastTree').href = '#r=' + lastRoom; $('lastTree').onclick = e => { e.preventDefault(); if ($('joinForm').reportValidity()) begin(lastRoom); }; }
+  if (invited) { $('introTitle').textContent = 'Your tree is waiting'; $('introText').textContent = 'Tell us your name and step into the snow. You’ll be decorating the same tree, live.'; } else if (trees.length) {
+    $('introTitle').textContent = 'Welcome back'; $('introText').textContent = 'Open one of your trees, or start a new one for another friend.'; $('mine').hidden = false;
+    $('trees').append(...trees.map(t => { const f = (Array.isArray(t.friends) ? t.friends : []).map(String), b = el('button', { type: 'button', className: 'treecard', disabled: true }, el('b', { textContent: f.length ? 'With ' + f.join(', ') : 'No friends yet' }), el('span', { textContent: (t.n ? t.n + (t.n === 1 ? ' decoration, ' : ' decorations, ') : '') + when(t.at) })); b.onclick = () => { if ($('joinForm').reportValidity()) begin(t.s); }; return b; }));
+  }
+  $('toHome').hidden = !invited || !trees.length;
   await new Promise(r => setTimeout(r, 30));
   try { world = new World($('scene')); } catch (e) { console.error(e); $('go').textContent = '3D graphics are unavailable'; $('introText').textContent = 'This browser couldn’t start WebGL. Turn on hardware acceleration, or open the link in another browser.'; return; }
   world.controls.enabled = false; world.topper('topStar', '#ffcf5a', 1); world.hasStrings = true; world.apply('d1', lightString({ pts: spiral(8, 1) })); world.apply('d2', { k: 'garland', st: 'beads', pal: ['#e0a83c'], z: 1, pts: spiral(5, 4) }); surprise(46, ['#c8102e', '#e0a83c', '#f8f4ea', '#0f6b4f']).forEach(([id, d]) => world.apply(id, d));
@@ -324,7 +345,7 @@ async function boot() {
   world.frameView = () => { const W = innerWidth, H = innerHeight, wide = W > 820, up = $('tray').classList.contains('folded') ? 20 : wide ? 78 : 130; started ? world.camera.setViewOffset(W, H, 0, up, W, H) : wide ? world.camera.setViewOffset(W, H, -W * .17, 0, W, H) : world.camera.setViewOffset(W, H, 0, H * .2, W, H); }; world.frameView();
   world.onBoom = () => audio.sfx('boom'); world.onSleigh = () => { for (let i = 0; i < 9; i++) setTimeout(() => audio.sfx('jingle'), i * 420); }; world.onHit = (h, b) => { audio.sfx('splat'); if (h.friend && b.mine) { room.cast({ a: 'splat', to: h.friend }); toast('', 'Direct hit!'); } };
   requestAnimationFrame(loop); const all = ['build', ...new Set(Object.values(TABS).filter(Boolean).flat())]; await new Promise(r => setTimeout(r, 60)); thumbs = thumbnails(all);
-  $('go').disabled = false; $('go').textContent = invited ? 'Join the tree' : 'Start decorating'; const begin = s => { $('go').disabled = true; start(s); }; $('joinForm').onsubmit = e => { e.preventDefault(); begin(invited || uid(16)); };
+  $('go').disabled = false; $('go').textContent = invited ? 'Join the tree' : trees.length ? 'Start a new tree' : 'Start decorating'; document.querySelectorAll('.treecard').forEach(b => { b.disabled = false; }); const begin = s => { $('go').disabled = true; start(s); }; $('bHome').onclick = $('bMark').onclick = $('bNew').onclick = goHome; $('joinForm').onsubmit = e => { e.preventDefault(); begin(invited || uid(16)); };
   addEventListener('hashchange', () => { if (secretFrom() && secretFrom() !== room?.secret) location.reload(); });
 
   for (const [b, i] of [['bPhoto', 'camera'], ['bChat', 'chat'], ['bMusic', 'sound']]) $(b).append(icon(i)); let muted = false; $('bMusic').onclick = () => { muted = !muted; audio.setMuted(muted); $('bMusic').replaceChildren(icon(muted ? 'mute' : 'sound')); $('bMusic').setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound'); };

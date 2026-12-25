@@ -20,7 +20,8 @@
 <div id="frosted" aria-hidden="true"></div><div id="floaters" aria-hidden="true"></div><div id="count" aria-live="assertive"></div>
 
 <header id="top">
-  <div class="mark">Tinsel</div>
+  <button class="mark" id="bMark" title="Go to your trees">Tinsel</button>
+  <button class="homebtn" id="bHome">My trees</button>
   <div class="people" id="people"></div>
   <div class="topbtns">
     <button class="round" id="bMusic" aria-label="Mute sound" title="Sound"></button>
@@ -54,8 +55,9 @@
     <p id="introText">Make a tree, send the link, and decorate it together from wherever you both are.</p>
     <label>Your name<input id="name" maxlength="20" required autocomplete="given-name" placeholder="What should your friend see?"></label>
     <fieldset><legend>Your hat colour</legend><div id="hats"></div></fieldset>
+    <section id="mine" hidden><h2>Your trees</h2><div id="trees"></div></section>
     <button class="primary big" id="go" disabled>Setting up the snow…</button>
-    <a id="lastTree" hidden>Back to your last tree</a>
+    <a id="toHome" href="./" hidden>Go to my own trees instead</a>
   </form>
 </main>
 
@@ -64,6 +66,7 @@
   <p>Anyone with this link can join and decorate this tree. It stays here, so you can both come back to it.</p>
   <div class="copy"><input id="link" readonly aria-label="Invite link"><button class="primary" id="bCopy">Copy link</button></div>
   <div class="ways"><a id="viaMail">Email</a><a id="viaWa" target="_blank" rel="noopener">WhatsApp</a><button id="viaShare" hidden>More…</button></div>
+  <p class="other">Decorating with someone else? <button id="bNew">Start a separate tree</button> so each friend gets their own.</p>
   <button class="x" data-close aria-label="Close">×</button>
 </dialog>
 <dialog id="postcard">

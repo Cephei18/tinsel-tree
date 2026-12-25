@@ -7,6 +7,7 @@ Decorate a 3D Christmas tree with a friend, live, from anywhere. Make a tree, se
 - **Draw lights and garlands**: press and drag across the tree and it turns so you can wrap all the way round. Five kinds of lights, four garlands, four blink patterns.
 - **Hang photos and wishes** on the branches.
 - **Make a snowman together**: click the snow three times to stack the balls (take turns!), then choose the hat, face, nose, arms and scarf.
+- **Keep a tree for each friend**: **My trees** takes you home, where you can reopen any tree, change your name or start a new one.
 - **Play in the snow**: throw snowballs (hit your friend's gnome and snow splats on their screen), pile it up, dig it out, dust the tree.
 - **Share the moment**: count down and light the tree together, set off fireworks, call Santa, run the train, play carols, chat, and save a postcard.
 
